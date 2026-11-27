@@ -67,6 +67,13 @@ struct Args {
     /// maximum number of hatch layers (1 = no cross-hatching)
     #[arg(long, default_value_t = 3)]
     max_layers: usize,
+    /// let tone vary inside a shape (gradients, cross-hatch patches) instead
+    /// of one even density per shape
+    #[arg(long)]
+    pixel_tone: bool,
+    /// rounds off pixel steps along shape edges (blur radius, px; 0 = off)
+    #[arg(long, default_value_t = 3)]
+    edge_smooth: usize,
     /// draw contour lines on strong edges
     #[arg(long)]
     outlines: bool,
@@ -184,7 +191,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tone = Grid { w, h, data: tone_src.data.iter().map(|p| p.l).collect() };
 
     // 5/6. hatching
-    let mut params = HatchParams { gap: args.gap, ..Default::default() };
+    let mut params = HatchParams {
+        gap: args.gap,
+        region_tone: !args.pixel_tone,
+        edge_smooth: args.edge_smooth,
+        ..Default::default()
+    };
     params.layers.truncate(args.max_layers.max(1));
     let infos = hatch::analyse(&regions, &tone, &region_pen, &params);
     let mut strokes: Vec<Stroke> = vec![];
@@ -199,7 +211,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 7. render with roughr
     let generator = Generator::default();
-    let base = |pen: &Pen, seed: u64, width: f32, roughness: f32| {
+    let base = |pen: &Pen, seed: u64, width: f32, roughness: f32, pin_ends: bool| {
         let (r, g, b) = color::hex_to_rgb(pen.hex);
         OptionsBuilder::default()
             .stroke(Srgba::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0))
@@ -208,6 +220,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .bowing(args.bowing)
             .max_randomness_offset(0.8)
             .disable_multi_stroke(true)
+            // keep stroke ends exactly on the shape's edge so silhouettes stay crisp
+            .preserve_vertices(pin_ends)
             .seed(seed)
             .build()
             .expect("options")
@@ -215,7 +229,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let m = args.margin;
     let mut per_pen: Vec<String> = vec![String::new(); pens.len()];
     for s in &strokes {
-        let opts = Some(base(&pens[s.pen], s.seed, args.stroke_width, args.roughness));
+        let opts = Some(base(&pens[s.pen], s.seed, args.stroke_width, args.roughness, true));
         let d = generator.line(s.a.0 + m, s.a.1 + m, s.b.0 + m, s.b.1 + m, &opts);
         for p in Generator::to_paths(d) {
             per_pen[s.pen].push_str(&p.d);
@@ -229,7 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for (ci, chain) in chains.iter().enumerate() {
             let pen = outline_pen(chain, &regions, &region_pen, &pens);
             let pts: Vec<Point2D<f32>> = chain.iter().map(|&(x, y)| Point2D::new(x + m, y + m)).collect();
-            let opts = Some(base(&pens[pen], args.seed ^ ci as u64, args.stroke_width * 1.1, args.roughness * 0.6));
+            let opts = Some(base(&pens[pen], args.seed ^ ci as u64, args.stroke_width * 1.1, args.roughness * 0.6, false));
             let d = generator.linear_path(&pts, false, &opts);
             for p in Generator::to_paths(d) {
                 outline_paths.push((pen, p.d));

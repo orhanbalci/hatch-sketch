@@ -28,6 +28,10 @@ pub struct HatchParams {
     pub max_stroke: f32,
     /// structure coherence above which hatching follows the region's shape
     pub follow_threshold: f32,
+    /// one density per shape (true) or per-pixel tone gradients (false)
+    pub region_tone: bool,
+    /// blur radius (px) that rounds off pixel steps along shape edges
+    pub edge_smooth: usize,
 }
 
 impl Default for HatchParams {
@@ -36,12 +40,14 @@ impl Default for HatchParams {
             gap: 4.5,
             layers: vec![0.06, 0.42, 0.88],
             layer_angles: vec![0.0, 90.0, 45.0],
-            min_len: 5.0,
+            min_len: 2.5,
             bridge: 2.0,
-            gap_jitter: 0.06,
-            angle_jitter: 0.5,
-            max_stroke: 160.0,
+            gap_jitter: 0.03,
+            angle_jitter: 0.3,
+            max_stroke: f32::INFINITY,
             follow_threshold: 0.5,
+            region_tone: true,
+            edge_smooth: 3,
         }
     }
 }
@@ -188,15 +194,23 @@ pub fn hatch_region(
     out: &mut Vec<Stroke>,
 ) {
     let (x0, y0, x1, y1) = info.bbox;
-    let (w, h) = (cov.w as isize, cov.h as isize);
     let mut rng = Rng::new(seed ^ (rid as u64).wrapping_mul(0x1234_5677));
-    let inside = |x: f32, y: f32, thr: f32| -> bool {
-        let (xi, yi) = (x.floor() as isize, y.floor() as isize);
-        if xi < 0 || yi < 0 || xi >= w || yi >= h {
-            return false;
+
+    // in region tone mode every layer covers the whole shape or none of it,
+    // which keeps one even density per shape like a hand-drawn card
+    let region_cov = if params.region_tone {
+        let (mut sum, mut n) = (0.0f64, 0usize);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if regions.map.get(x, y) == rid {
+                    sum += cov.get(x, y) as f64;
+                    n += 1;
+                }
+            }
         }
-        let (xi, yi) = (xi as usize, yi as usize);
-        regions.map.get(xi, yi) == rid && cov.get(xi, yi) >= thr
+        Some((sum / n.max(1) as f64) as f32)
+    } else {
+        None
     };
 
     let corners = [
@@ -207,6 +221,10 @@ pub fn hatch_region(
     ];
 
     for (layer, &thr) in params.layers.iter().enumerate() {
+        if region_cov.is_some_and(|c| c < thr) {
+            continue;
+        }
+        let mask = SmoothMask::new(regions, cov, rid, info.bbox, region_cov.map_or(thr, |_| f32::MIN), params.edge_smooth);
         let base = layer_angle(info.angle, params.layer_angles.get(layer).copied().unwrap_or(0.0));
         // deeper layers are a touch wider spaced, like real cross-hatching
         let gap = params.gap * (1.0 + 0.1 * layer as f32);
@@ -225,12 +243,11 @@ pub fn hatch_region(
             let oj = o + rng.sym() * params.gap_jitter * gap;
             let a = (base + rng.sym() * params.angle_jitter).to_radians();
             let (lx, ly) = (a.cos(), a.sin());
-            // line through point oj*n, direction l; parametrise over bbox
             let (px, py) = (cx + oj * nx, cy + oj * ny);
             let ts: Vec<f32> = corners.iter().map(|&c| (c.0 - px) * lx + (c.1 - py) * ly).collect();
             let tmin = ts.iter().copied().fold(f32::MAX, f32::min) - 2.0;
             let tmax = ts.iter().copied().fold(f32::MIN, f32::max) + 2.0;
-            walk_line(px, py, lx, ly, tmin, tmax, &|x, y| inside(x, y, thr), params, |ta, tb| {
+            walk_line(px, py, lx, ly, tmin, tmax, &|x, y| mask.inside(x, y), params, |ta, tb| {
                 let a = (px + lx * ta, py + ly * ta);
                 let b = (px + lx * tb, py + ly * tb);
                 out.push(Stroke { pen, a, b, seed: rng_hash(seed, rid, layer, ta) });
@@ -238,6 +255,82 @@ pub fn hatch_region(
             o += gap;
         }
     }
+}
+
+/// The region (optionally limited to pixels needing at least `thr` ink) as a
+/// lightly blurred 0..1 field over its bounding box. Sampling it bilinearly
+/// at the 0.5 level gives a smooth sub-pixel contour instead of pixel steps.
+struct SmoothMask {
+    x0: isize,
+    y0: isize,
+    w: usize,
+    h: usize,
+    v: Vec<f32>,
+}
+
+impl SmoothMask {
+    fn new(regions: &Regions, cov: &Grid<f32>, rid: u32, bbox: (usize, usize, usize, usize), thr: f32, radius: usize) -> Self {
+        let pad = radius as isize + 2;
+        let (x0, y0) = (bbox.0 as isize - pad, bbox.1 as isize - pad);
+        let w = (bbox.2 as isize - x0 + pad + 1) as usize;
+        let h = (bbox.3 as isize - y0 + pad + 1) as usize;
+        let mut v = vec![0.0f32; w * h];
+        for j in 0..h {
+            for i in 0..w {
+                let (x, y) = (x0 + i as isize, y0 + j as isize);
+                if x < 0 || y < 0 || x >= cov.w as isize || y >= cov.h as isize {
+                    continue;
+                }
+                let (x, y) = (x as usize, y as usize);
+                if regions.map.get(x, y) == rid && cov.get(x, y) >= thr {
+                    v[j * w + i] = 1.0;
+                }
+            }
+        }
+        for _ in 0..2 {
+            v = box1d(&v, w, h, radius, true);
+            v = box1d(&v, w, h, radius, false);
+        }
+        Self { x0, y0, w, h, v }
+    }
+
+    fn value(&self, x: f32, y: f32) -> f32 {
+        // pixel centres sit at +0.5
+        let fx = x - 0.5 - self.x0 as f32;
+        let fy = y - 0.5 - self.y0 as f32;
+        if fx < 0.0 || fy < 0.0 || fx >= (self.w - 1) as f32 || fy >= (self.h - 1) as f32 {
+            return 0.0;
+        }
+        let (i, j) = (fx as usize, fy as usize);
+        let (tx, ty) = (fx - i as f32, fy - j as f32);
+        let g = |i: usize, j: usize| self.v[j * self.w + i];
+        let top = g(i, j) * (1.0 - tx) + g(i + 1, j) * tx;
+        let bot = g(i, j + 1) * (1.0 - tx) + g(i + 1, j + 1) * tx;
+        top * (1.0 - ty) + bot * ty
+    }
+
+    fn inside(&self, x: f32, y: f32) -> bool {
+        self.value(x, y) >= 0.5
+    }
+}
+
+fn box1d(v: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Vec<f32> {
+    if r == 0 {
+        return v.to_vec();
+    }
+    let mut out = vec![0.0f32; v.len()];
+    let (outer, inner) = if horizontal { (h, w) } else { (w, h) };
+    let idx = |o: usize, i: usize| if horizontal { o * w + i } else { i * w + o };
+    let n = (2 * r + 1) as f32;
+    for o in 0..outer {
+        for i in 0..inner {
+            let lo = i.saturating_sub(r);
+            let hi = (i + r).min(inner - 1);
+            let s: f32 = (lo..=hi).map(|k| v[idx(o, k)]).sum();
+            out[idx(o, i)] = s / n;
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -252,24 +345,41 @@ fn walk_line(
     params: &HatchParams,
     mut emit: impl FnMut(f32, f32),
 ) {
-    let step = 0.6f32;
+    let step = 0.75f32;
+    let at = |t: f32| inside(px + lx * t, py + ly * t);
+    // find the exact crossing between a sample that is in and one that is out
+    let refine = |mut a: f32, mut b: f32| {
+        let a_in = at(a);
+        for _ in 0..6 {
+            let m = 0.5 * (a + b);
+            if at(m) == a_in { a = m } else { b = m }
+        }
+        0.5 * (a + b)
+    };
     let mut runs: Vec<(f32, f32)> = vec![];
     let mut start: Option<f32> = None;
-    let mut t = tmin;
+    let mut prev = tmin;
+    let mut prev_on = at(tmin);
+    if prev_on {
+        start = Some(tmin);
+    }
+    let mut t = tmin + step;
     while t <= tmax {
-        let on = inside(px + lx * t, py + ly * t);
-        match (on, start) {
-            (true, None) => start = Some(t),
-            (false, Some(s)) => {
-                runs.push((s, t - step));
-                start = None;
+        let on = at(t);
+        if on != prev_on {
+            let edge = refine(prev, t);
+            if on {
+                start = Some(edge);
+            } else if let Some(s) = start.take() {
+                runs.push((s, edge));
             }
-            _ => {}
         }
+        prev = t;
+        prev_on = on;
         t += step;
     }
     if let Some(s) = start {
-        runs.push((s, tmax));
+        runs.push((s, prev));
     }
     // bridge tiny holes
     let mut merged: Vec<(f32, f32)> = vec![];
@@ -287,7 +397,7 @@ fn walk_line(
         if len < params.min_len {
             continue;
         }
-        // split very long strokes into a few hand-length pieces
+        // optionally split very long strokes into hand-length pieces
         let pieces = (len / params.max_stroke).ceil().max(1.0) as usize;
         let seg = len / pieces as f32;
         for i in 0..pieces {

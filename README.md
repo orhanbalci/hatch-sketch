@@ -48,19 +48,23 @@ hatch-sketch church.png -k 4 --pens ochre,sky,grey --outlines \
    0/30/45/60/120/135/150°). Other shapes get a diagonal. Adjacent shapes
    with the same pen are forced at least 25° apart.
 6. **Layers**: layer 1 starts at coverage 0.06, a cross layer (+90°, nudged
-   off vertical) at 0.42, a third (+45°) at 0.88. Each layer scans parallel
-   lines over the shape, keeping runs where `region == r && coverage ≥ threshold`,
-   bridging tiny holes, dropping short dashes, and splitting very long runs
-   into hand-length strokes. Spacing and angle get a little jitter.
+   off vertical) at 0.42, a third (+45°) at 0.88. By default each shape gets
+   one even density from its mean coverage (`--pixel-tone` lets tone vary
+   inside a shape instead). Parallel lines are clipped against a lightly
+   blurred copy of the shape (`--edge-smooth`), with each crossing located to
+   sub-pixel precision, so all strokes end on one smooth contour and the
+   silhouette stays crisp. Tiny holes are bridged and short dashes dropped.
 7. **Render**: each stroke goes through `roughr::Generator::line`
-   (single stroke, low roughness, own seed), grouped into one `<path>` per pen,
+   (single stroke, low roughness, own seed, `preserve_vertices` so the ends
+   stay on the contour), grouped into one `<path>` per pen,
    with multiply blending so crossings darken like ink. resvg makes the PNG.
 8. **`--outlines`** (optional): Canny-style edges → chain tracing →
    Douglas–Peucker → `roughr` `linear_path`, drawn in the darker neighbouring pen.
 
 Useful knobs: `--gap` (stroke spacing), `--max-layers`, `--tone-gamma`,
 `--roughness`, `--bowing`, `--stroke-width`, `--margin`, `--paper`,
-`--paper-lightness` (how light a colour must be to stay bare paper), `--seed`.
+`--paper-lightness` (how light a colour must be to stay bare paper),
+`--edge-smooth`, `--pixel-tone`, `--seed`.
 
 ## roughr version
 
