@@ -11,11 +11,7 @@ cargo run --release -- photo.jpg --outlines -k 10            # detailed scenes
 cargo run --release -- photo.jpg --pens teal,navy,blue,green,brown,red
 ```
 
-| Input (generated test image) | Sketch |
-|---|---|
-| ![](examples/landscape.png) | ![](examples/landscape_sketch.png) |
-
-### Morning Church
+## Example: Morning Church
 
 | Photo | Sketch |
 |---|---|
