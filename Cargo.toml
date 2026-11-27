@@ -1,0 +1,16 @@
+[package]
+name = "hatch-sketch"
+version = "0.1.0"
+edition = "2021"
+description = "Turn any image into a hand-drawn fineliner hatching sketch using roughr"
+license = "MIT"
+repository = "https://github.com/orhanbalci/hatch-sketch"
+
+[dependencies]
+roughr = { git = "https://github.com/orhanbalci/rough-rs.git", rev = "0e66e76c66722942302762ab7971f4e2b4c32d1a" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+clap = { version = "4", features = ["derive"] }
+resvg = "0.47"
+
+[profile.release]
+opt-level = 3
