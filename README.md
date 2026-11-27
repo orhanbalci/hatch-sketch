@@ -11,17 +11,21 @@ cargo run --release -- photo.jpg --outlines -k 10            # detailed scenes
 cargo run --release -- photo.jpg --pens teal,navy,blue,green,brown,red
 ```
 
-![](examples/landscape_sketch.png)
+| Input (generated test image) | Sketch |
+|---|---|
+| ![](examples/landscape.png) | ![](examples/landscape_sketch.png) |
 
 ### Morning Church
 
-![](examples/morning_church_sketch.png)
+| Photo | Sketch |
+|---|---|
+| ![Morning Church by Ngar Shun Victor Wong](https://121clicks.com/wp-content/uploads/2025/10/chromatic-awards-landscape-winners-featured.jpg) | ![](examples/morning_church_sketch.png) |
 
 Drawn from ["Morning Church"](https://121clicks.com/inspirations/award-winning-landscape-photos-chromatic-awards/)
 by **Ngar Shun Victor Wong** (Hong Kong), 1st place in the landscape
 category of the 2024 Chromatic Photography Awards. All rights to the
 original photo belong to the photographer; it is not included in this
-repository.
+repository and is shown above from its original source.
 
 The photo is soft and low-contrast, so it was simplified first
 (saturation ×1.6, 5 px median filter) and drawn with:
