@@ -13,6 +13,24 @@ cargo run --release -- photo.jpg --pens teal,navy,blue,green,brown,red
 
 ![](examples/landscape_sketch.png)
 
+### Morning Church
+
+![](examples/morning_church_sketch.png)
+
+Drawn from ["Morning Church"](https://121clicks.com/inspirations/award-winning-landscape-photos-chromatic-awards/)
+by **Ngar Shun Victor Wong** (Hong Kong), 1st place in the landscape
+category of the 2024 Chromatic Photography Awards. All rights to the
+original photo belong to the photographer; it is not included in this
+repository.
+
+The photo is soft and low-contrast, so it was simplified first
+(saturation ×1.6, 5 px median filter) and drawn with:
+
+```
+hatch-sketch church.png -k 4 --pens ochre,sky,grey --outlines \
+  --outline-threshold 0.2 --paper-lightness 74 --width 900 --gap 5
+```
+
 ## Algorithm
 
 1. **Resize + Lab**: work at `--width` px in CIE Lab.
@@ -41,7 +59,8 @@ cargo run --release -- photo.jpg --pens teal,navy,blue,green,brown,red
    Douglas–Peucker → `roughr` `linear_path`, drawn in the darker neighbouring pen.
 
 Useful knobs: `--gap` (stroke spacing), `--max-layers`, `--tone-gamma`,
-`--roughness`, `--bowing`, `--stroke-width`, `--margin`, `--paper`, `--seed`.
+`--roughness`, `--bowing`, `--stroke-width`, `--margin`, `--paper`,
+`--paper-lightness` (how light a colour must be to stay bare paper), `--seed`.
 
 ## roughr version
 
