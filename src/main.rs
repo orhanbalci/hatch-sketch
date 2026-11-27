@@ -73,6 +73,9 @@ struct Args {
     /// edge strength (fraction of max) needed to start an outline
     #[arg(long, default_value_t = 0.28)]
     outline_threshold: f32,
+    /// clusters lighter than this (Lab L) with little colour stay bare paper
+    #[arg(long, default_value_t = 78.0)]
+    paper_lightness: f32,
     /// white border around the drawing (px)
     #[arg(long, default_value_t = 30.0)]
     margin: f32,
@@ -138,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cluster_pen: Vec<Option<usize>> = centers
         .iter()
         .map(|c| {
-            let paper = c.l > 78.0 && c.chroma() < 8.0;
+            let paper = c.l > args.paper_lightness && c.chroma() < 8.0;
             (!paper).then(|| choose_pen(c, &pens))
         })
         .collect();
